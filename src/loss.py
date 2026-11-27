@@ -1,50 +1,42 @@
-import torch
 import einops
+import torch
 
 
 def TripletLossFn(v1, v2, device, margin=0.25):
-    """Custom Loss function.
+    """Batch triplet loss with a hard negative and a mean negative.
+
+    Same formulation as the triplet loss in the Siamese-network lab of the
+    deeplearning.ai NLP Specialization (Course 3), written in PyTorch.
 
     Args:
-        v1 (numpy.ndarray): Array with dimension (batch_size, model_dimension) associated to Q1.
-        v2 (numpy.ndarray): Array with dimension (batch_size, model_dimension) associated to Q2.
-        margin (float, optional): Desired margin. Defaults to 0.25.
+        v1: (B, D) unit-length embeddings. Row i is an anchor.
+        v2: (B, D) unit-length embeddings. Row i matches row i of v1; every other
+            row is from a different class (see SiameseLandmarkDataloader).
+        device: device of v1 and v2.
+        margin: wanted gap between the positive and the negative similarity.
 
     Returns:
-        jax.interpreters.xla.DeviceArray: Triplet Loss.
+        A scalar tensor: mean over the B anchors of
+        max(0, margin - pos + hardest_neg) + max(0, margin - pos + mean_neg).
     """
-
-    # We compute pairwise cosine sum for each example
+    # Cosine similarity of every pair, because rows have length 1: (B, B)
     scores = einops.einsum(v1, v2, "b_v1 num_dim, b_v2 num_dim -> b_v1 b_v2")
-
-    # calculate new batch size
     batch_size = len(scores)
+    eye = torch.eye(batch_size, device=device)
 
-    # get all the diagonals to know the positive score
+    # Similarity of each anchor to its own match: (B,)
     positive = torch.diag(scores)
 
-    # subtract a big number from positive score to remove them from negative
-    negative_without_positive = scores - 2.0 * torch.eye(batch_size, device=device)
+    # Hardest negative: the most similar wrong match. Subtract 2 on the diagonal
+    # (cosine is >= -1) so the positive is never picked: (B,)
+    closest_negative = einops.reduce(scores - 2.0 * eye, "i j -> i", "max")
 
-    # Take max for hard negative mining
-    closest_negative = einops.reduce(negative_without_positive, "i j -> i", "max")
-
-    # Mask the positive examples
-    negative_zero_on_duplicate = scores * (1.0 - torch.eye(batch_size, device=device))
-    # get mean for each of the pairs
-    mean_negative = einops.reduce(negative_zero_on_duplicate, "i j -> i", "sum") / (
+    # Mean negative: average similarity to all wrong matches: (B,)
+    mean_negative = einops.reduce(scores * (1.0 - eye), "i j -> i", "sum") / (
         batch_size - 1
     )
 
-    # compute the triplet loss
-    triplet_loss1 = torch.maximum(
-        torch.tensor(0.0), margin - positive + closest_negative
-    )
-    triplet_loss2 = torch.maximum(torch.tensor(0., device=device), margin - positive + mean_negative)
+    triplet_loss1 = torch.clamp(margin - positive + closest_negative, min=0.0)
+    triplet_loss2 = torch.clamp(margin - positive + mean_negative, min=0.0)
 
-    # add the two losses together and take the `fastnp.mean` of it
-    triplet_loss = torch.mean(triplet_loss1 + triplet_loss2)
-
-    ## Do you want to focus more on the current example?
-
-    return triplet_loss
+    return torch.mean(triplet_loss1 + triplet_loss2)
