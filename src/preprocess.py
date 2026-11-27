@@ -1,7 +1,16 @@
-import os
+"""Step 2: resample every keypoint array to the same number of frames.
+
+(num_frames, 258) -> (frame_length, 258), default frame_length = 60.
+- Longer videos: keep the first frame plus the frames with the most movement.
+- Shorter videos: insert new frames at random places. A new frame is the
+  average of the frame before it and the next original frame.
+"""
+import argparse
 import random
 
 import numpy as np
+
+from fileutils import map_dir
 
 
 def interpolate_frames(video_embedding, required_frame_length):
@@ -32,6 +41,7 @@ def interpolate_frames(video_embedding, required_frame_length):
 
 
 def reduce_frames(video_embedding, required_frame_length):
+    # "Movement" of frame t = largest (signed) change of any value from frame t-1 to t.
     if required_frame_length == 1:
         return np.vstack([video_embedding[0]])
 
@@ -62,33 +72,16 @@ def operate_on_file(source_file, frame_length):
 
 
 def preprocess_dir(source_dir, destination_dir, frame_length):
-    for root, dirs, files in os.walk(source_dir):
-        # Create corresponding directories in the destination directory
-        for dir_name in dirs:
-            source_path = os.path.join(root, dir_name)
-            relative_path = os.path.relpath(source_path, source_dir)
-            destination_path = os.path.join(destination_dir, relative_path)
+    def process(source_path, destination_path):
+        np.save(destination_path, operate_on_file(source_path, frame_length))
 
-            if not os.path.exists(destination_path):
-                os.makedirs(destination_path)
-
-        # Copy files from the source directory to the destination directory
-        for file_name in files:
-            source_path = os.path.join(root, file_name)
-            relative_path = os.path.relpath(source_path, source_dir)
-            destination_path = os.path.join(destination_dir, relative_path)
-            destination_path = os.path.splitext(destination_path)[0] + ".npy"
-            if not os.path.exists(destination_path):
-                print("Processing : ", source_path)
-                keypoints = operate_on_file(source_path, frame_length)
-                np.save(destination_path, keypoints)
+    map_dir(source_dir, destination_dir, process)
 
 
-SOURCE_DIR = "/home/sn0w/Desktop/IIITA/Sem7/mini/data/custom/signs_extracted_keypoint"
-DESTINATION_DIR = (
-    "/home/sn0w/Desktop/IIITA/Sem7/mini/data/custom/signs_same_length_keypoint"
-)
-NUM_FRAMES = 60
-preprocess_dir(
-    source_dir=SOURCE_DIR, destination_dir=DESTINATION_DIR, frame_length=NUM_FRAMES
-)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--src", required=True, help="folder of raw keypoint .npy files")
+    parser.add_argument("--dst", required=True, help="output folder for fixed-length .npy files")
+    parser.add_argument("--num-frames", type=int, default=60)
+    args = parser.parse_args()
+    preprocess_dir(source_dir=args.src, destination_dir=args.dst, frame_length=args.num_frames)

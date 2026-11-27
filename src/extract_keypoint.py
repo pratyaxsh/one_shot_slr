@@ -1,15 +1,21 @@
+"""Step 1: turn every video into a keypoint array of shape (num_frames, 258).
+
+Per frame (MediaPipe Holistic):
+    pose        33 points x (x, y, z, visibility) = 132 values
+    left hand   21 points x (x, y, z)             =  63 values
+    right hand  21 points x (x, y, z)             =  63 values
+    total                                         = 258 values
+A part that is not detected in a frame is filled with zeros.
+"""
+import argparse
+
 import cv2
 import mediapipe as mp
 import numpy as np
-import os
 
+from fileutils import map_dir
 
 mp_holistic = mp.solutions.holistic
-
-SOURCE_DIR = "/home/sn0w/Desktop/IIITA/Sem7/mini/data/custom/signs"
-DESTINATION_DIR = (
-    "/home/sn0w/Desktop/IIITA/Sem7/mini/data/custom/signs_extracted_keypoint"
-)
 
 
 def mediapipe_detection(image, model):
@@ -50,6 +56,7 @@ def extract_keypoints(results):
 
 
 def extract_keypoint_from_mov(video_path):
+    """Return an array of shape (num_frames, 258) for one video."""
     cap = cv2.VideoCapture(video_path)
     vid_landmarks = []
     # Set mediapipe model
@@ -68,30 +75,20 @@ def extract_keypoint_from_mov(video_path):
             image, results = mediapipe_detection(frame, holistic)
             keypoint = extract_keypoints(results)
             vid_landmarks.append(keypoint)
+    cap.release()
     return np.array(vid_landmarks)
 
 
 def extract_keypoint_for_dir(source_dir, destination_dir):
-    for root, dirs, files in os.walk(source_dir):
-        # Create corresponding directories in the destination directory
-        for dir_name in dirs:
-            source_path = os.path.join(root, dir_name)
-            relative_path = os.path.relpath(source_path, source_dir)
-            destination_path = os.path.join(destination_dir, relative_path)
+    def process(source_path, destination_path):
+        np.save(destination_path, extract_keypoint_from_mov(source_path))
 
-            if not os.path.exists(destination_path):
-                os.makedirs(destination_path)
-
-        # Copy files from the source directory to the destination directory
-        for file_name in files:
-            source_path = os.path.join(root, file_name)
-            relative_path = os.path.relpath(source_path, source_dir)
-            destination_path = os.path.join(destination_dir, relative_path)
-            destination_path = os.path.splitext(destination_path)[0] + ".npy"
-            if not os.path.exists(destination_path):
-                print("Processing : ", source_path)
-                keypoints = extract_keypoint_from_mov(source_path)
-                np.save(destination_path, keypoints)
+    map_dir(source_dir, destination_dir, process)
 
 
-extract_keypoint_for_dir(source_dir=SOURCE_DIR, destination_dir=DESTINATION_DIR)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--src", required=True, help="folder of videos: <src>/<class_id>/<video>")
+    parser.add_argument("--dst", required=True, help="output folder for .npy keypoint files")
+    args = parser.parse_args()
+    extract_keypoint_for_dir(source_dir=args.src, destination_dir=args.dst)
