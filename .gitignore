@@ -1,6 +1,33 @@
-data/
-mlartifacts/
-mlruns/
-research/
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Notebooks
+.ipynb_checkpoints/
 *.ipynb
-__pycache__
+
+# Data (videos, keypoints) - never commit
+data/
+*.npy
+*.mp4
+*.mov
+
+# Experiment tracking and checkpoints
+mlruns/
+mlartifacts/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Outputs
+*.png
+research/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
